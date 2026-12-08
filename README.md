@@ -62,7 +62,7 @@ By default, state lives under `~/.local/state/agent-task-mcp/projects/<repositor
 
 Use a global configuration file when you need a custom executor model or test commands. Copy `examples/config.example.json`, then pass `--config /absolute/path/to/config.json`. You can also set `AGENT_TASK_MCP_CONFIG`.
 
-Set `projectDefaults.checks` to override automatic test detection across projects. Set `projectDefaults.protectedPaths` and `projectDefaults.forbiddenExtensions` to override artifact rules. An optional `projects` map retains explicit project registration for clients that need it.
+Set `projectDefaults.checks` to override automatic test detection across projects. Set `projectDefaults.protectedPaths` and `projectDefaults.forbiddenExtensions` to override artifact rules. An optional `projects` map retains explicit project registration for clients that need it; once a task is submitted for a registered project, follow-up task tools resolve it by `task_id` alone.
 
 Relative configuration paths resolve against the configuration file. Keep `stateDir` outside target repositories. The repository must have an initial commit before task submission.
 
@@ -72,12 +72,13 @@ Without a configuration file, these environment variables provide optional globa
 | --- | --- |
 | `AGENT_TASK_MCP_STATE_DIR` | Persistent state directory |
 | `AGENT_TASK_MCP_COMMAND` | Codex executable path |
-| `AGENT_TASK_MCP_MODEL` | Executor model ID |
+| `AGENT_TASK_MCP_MODEL` | Default executor model ID |
+| `AGENT_TASK_MCP_REASONING_EFFORT` | Default executor reasoning effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) |
 | `AGENT_TASK_MCP_PROFILE` | Executor Codex profile |
 
-## Choose the executor model
+## Choose the executor model and thinking level
 
-Set `executor.model` to the exact model ID accepted by your configured Codex provider. Set `executor.profile` to an existing Codex profile when needed. Omit either field to use the corresponding Codex default.
+Set `executor.model` to the exact model ID accepted by your configured Codex provider. Set `executor.reasoningEffort` to `none`, `minimal`, `low`, `medium`, `high`, or `xhigh` to configure Codex's `model_reasoning_effort`. Set `executor.profile` to an existing Codex profile when needed. Omit any field to use the corresponding Codex default.
 
 ```json
 {
@@ -85,12 +86,13 @@ Set `executor.model` to the exact model ID accepted by your configured Codex pro
     "backend": "codex",
     "command": "codex",
     "model": "your-provider-model-id",
+    "reasoningEffort": "high",
     "profile": "your-worker-profile"
   }
 }
 ```
 
-This fragment belongs inside the full server configuration. The MCP protocol does not limit model names. The execution adapter still requires a model and API that Codex supports. Other execution adapters are not implemented yet.
+This fragment belongs inside the full server configuration. Callers can also override `model` and `reasoning_effort` per task in `submit_task`. The MCP protocol does not limit model names. The execution adapter still requires a model and API that Codex supports. Other execution adapters are not implemented yet.
 
 Keep proxy addresses and credentials in the executor's existing configuration. Use a worker profile that does not register this bridge recursively.
 
@@ -112,10 +114,12 @@ No tool reads raw executor logs, final messages, arbitrary private paths, or MCP
 
 ## Submit a task
 
-Call `submit_task` with explicit requirements. The current project is selected automatically:
+Call `submit_task` with explicit requirements. The current project is selected automatically. Optional `model` and `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) arguments override the server's default executor settings for that task:
 
 ```json
 {
+  "model": "your-provider-model-id",
+  "reasoning_effort": "high",
   "specification": {
     "goal": "Correct the returned result.",
     "requirements": [
@@ -125,6 +129,8 @@ Call `submit_task` with explicit requirements. The current project is selected a
   }
 }
 ```
+
+Omit `model` or `reasoning_effort` to fall back independently to the configured executor defaults (or Codex defaults when unset). `submit_task` and `get_task_status` report the per-task `model` and `reasoning_effort` values (`null` when omitted).
 
 The server starts from the repository's committed `HEAD`. It preserves uncommitted changes in the original repository. Commit the intended baseline before submission. The worktree is detached; implementation does not change the original branch. The server does not merge or push code.
 
