@@ -6,6 +6,12 @@ import { requireCondition } from './errors.js';
 import { createWorktree, git, readWorkspaceFile, snapshot, validateRelativePath } from './repository.js';
 import { runCaptured, terminate } from './process.js';
 
+function processExists(pid) {
+  if (!Number.isInteger(pid) || pid < 1) return false;
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return error.code === 'EPERM'; }
+}
+
 export class TaskController {
   constructor(config, runner = runCaptured) {
     this.config = config;
@@ -25,12 +31,16 @@ export class TaskController {
     for (const id of await readdir(this.privateRoot)) {
       if (!/^[a-f0-9-]{36}$/.test(id)) continue;
       const task = JSON.parse(await readFile(path.join(this.privateRoot, id, 'state.json'), 'utf8'));
-      if (task.status === 'running') task.status = 'interrupted';
-      for (const check of task.checkRuns) {
-        if (check.status === 'running') check.status = 'interrupted';
+      const activeElsewhere = task.ownerPid !== process.pid && processExists(task.ownerPid);
+      if (!activeElsewhere) {
+        if (task.status === 'running') task.status = 'interrupted';
+        for (const check of task.checkRuns) {
+          if (check.status === 'running') check.status = 'interrupted';
+        }
+        task.ownerPid = process.pid;
       }
       this.tasks.set(id, task);
-      await this.persist(task);
+      if (!activeElsewhere) await this.persist(task);
     }
   }
 
@@ -68,7 +78,7 @@ export class TaskController {
     requireCondition(project, 'PROJECT_NOT_FOUND', 'Select a registered project.');
     requireCondition(Object.keys(project.checks).length > 0, 'NO_CHECKS', 'Configure at least one independent check.');
     const specification = specificationSchema.parse(args.specification);
-    const task = { id: randomUUID(), project: args.project, specification, status: 'running',
+    const task = { id: randomUUID(), ownerPid: process.pid, project: args.project, specification, status: 'running',
       createdAt: new Date().toISOString(), checkRuns: [], acceptance: null, disclosedAt: null,
       taskList: null, forbiddenFiles: [] };
     this.tasks.set(task.id, task);
@@ -322,6 +332,17 @@ export class TaskController {
   }
 
   async execute(name, args) {
+    if (args.task_id) {
+      let task = this.task(args.task_id);
+      if (task.ownerPid !== process.pid) {
+        task = JSON.parse(await readFile(path.join(this.privateDirectory(task), 'state.json'), 'utf8'));
+        this.tasks.set(task.id, task);
+      }
+      if (['run_checks', 'record_acceptance', 'get_task_list'].includes(name)) {
+        requireCondition(task.ownerPid === process.pid || !processExists(task.ownerPid),
+          'TASK_SESSION_ACTIVE', 'Complete this task in its original MCP session while that session is active.');
+      }
+    }
     const methods = { submit_task: 'submit', get_task_status: 'status', get_code_changes: 'changes',
       read_code: 'readCode', run_checks: 'runChecks', get_check_results: 'checkResults',
       record_acceptance: 'recordAcceptance', get_task_list: 'taskList' };

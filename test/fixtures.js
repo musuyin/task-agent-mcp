@@ -15,7 +15,7 @@ export async function fixture(t, options = {}) {
   const repository = path.join(root, 'repo');
   await mkdir(repository);
   await git(repository, ['init', '--object-format=sha1']);
-  await writeFile(path.join(repository, 'package.json'), '{"type":"module"}');
+  await writeFile(path.join(repository, 'package.json'), '{"type":"module","scripts":{"test":"node --test test.js"}}');
   await writeFile(path.join(repository, 'index.js'), 'export function answer() { return 41; }\n');
   await writeFile(path.join(repository, 'test.js'), `import test from 'node:test';
 import assert from 'node:assert/strict';

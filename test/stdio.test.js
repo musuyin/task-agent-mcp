@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { fixture, specification, privateTaskText, rawText } from './fixtures.js';
 
 test('a neutral stdio client runs the full workflow through a real child executor and independent checks', async t => {
@@ -34,7 +35,7 @@ process.stderr.write(${JSON.stringify(rawText)});
   const client = new Client({ name: 'neutral-stdio-client', version: '1.0.0' });
   t.after(() => client.close());
   await client.connect(transport);
-  assert.equal((await client.listTools()).tools.length, 8);
+  assert.equal((await client.listTools()).tools.length, 9);
   const call = async (name, args) => {
     const result = await client.callTool({ name, arguments: args });
     assert.equal(result.isError, undefined, JSON.stringify(result));
@@ -77,4 +78,37 @@ process.stderr.write(${JSON.stringify(rawText)});
   const privateLog = await readFile(path.join(config.stateDir, 'private', task_id, 'raw_stream.jsonl'), 'utf8');
   assert.equal(privateLog, rawText);
   assert.equal(diagnostics.includes(rawText), false);
+});
+
+test('stdio starts without a configuration file and follows changing client roots', async t => {
+  const a = await fixture(t);
+  const b = await fixture(t);
+  const transport = new StdioClientTransport({ command: process.execPath,
+    args: [fileURLToPath(new URL('../src/index.js', import.meta.url))], cwd: a.root,
+    env: { AGENT_TASK_MCP_STATE_DIR: path.join(a.root, 'automatic-state') }, stderr: 'pipe' });
+  let active = a.repository;
+  const client = new Client({ name: 'global-roots-client', version: '1.0.0' }, { capabilities: { roots: { listChanged: true } } });
+  client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: [{ uri: pathToFileURL(active).href }] }));
+  t.after(() => client.close());
+  await client.connect(transport);
+  const first = await client.callTool({ name: 'get_current_project', arguments: {} });
+  assert.equal(first.structuredContent.project_path, await realpath(a.repository));
+  active = b.repository;
+  await client.sendRootsListChanged();
+  const second = await client.callTool({ name: 'get_current_project', arguments: {} });
+  assert.equal(second.structuredContent.project_path, await realpath(b.repository));
+  assert.equal(second.structuredContent.context_source, 'mcp_roots');
+});
+
+test('stdio starts without roots or configuration and uses the project launch directory', async t => {
+  const { root, repository } = await fixture(t);
+  const client = new Client({ name: 'cwd-client', version: '1.0.0' });
+  const transport = new StdioClientTransport({ command: process.execPath,
+    args: [fileURLToPath(new URL('../src/index.js', import.meta.url))], cwd: repository,
+    env: { AGENT_TASK_MCP_STATE_DIR: path.join(root, 'automatic-state') }, stderr: 'pipe' });
+  t.after(() => client.close());
+  await client.connect(transport);
+  const result = await client.callTool({ name: 'get_current_project', arguments: {} });
+  assert.equal(result.structuredContent.project_path, await realpath(repository));
+  assert.equal(result.structuredContent.context_source, 'launch_cwd');
 });

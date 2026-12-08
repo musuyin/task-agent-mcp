@@ -15,11 +15,11 @@ async function connect(t, controller) {
   return client;
 }
 
-test('MCP exposes eight client-neutral tools and no private resource or log reader', async t => {
+test('MCP exposes client-neutral tools and no private resource or log reader', async t => {
   const client = await connect(t, { execute: async () => ({}) });
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(item => item.name).sort(), [
-    'get_check_results', 'get_code_changes', 'get_task_list', 'get_task_status',
+    'get_check_results', 'get_code_changes', 'get_current_project', 'get_task_list', 'get_task_status',
     'read_code', 'record_acceptance', 'run_checks', 'submit_task',
   ]);
   assert.equal(tools.find(item => item.name === 'read_code').annotations.readOnlyHint, true);

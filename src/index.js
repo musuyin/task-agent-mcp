@@ -1,18 +1,13 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { loadConfig } from './config.js';
-import { TaskController } from './controller.js';
+import { ContextController } from './context.js';
 import { createServer } from './server.js';
 
 const index = process.argv.indexOf('--config');
 const filename = index >= 0 ? process.argv[index + 1] : process.env.AGENT_TASK_MCP_CONFIG;
-if (!filename) {
-  process.stderr.write('Set AGENT_TASK_MCP_CONFIG or pass --config with a configuration file.\n');
-  process.exit(1);
-}
 let controller;
 try {
-  controller = new TaskController(await loadConfig(filename));
-  await controller.initialize();
+  controller = new ContextController(await loadConfig(filename));
   const server = createServer(controller);
   let stopping = false;
   const stop = async () => {

@@ -16,10 +16,18 @@ export function createServer(controller) {
       'Model selection belongs to the client and executor configuration.',
     ].join(' '),
   });
+  controller.setRootProvider?.(async () => {
+    if (!server.server.getClientCapabilities()?.roots) return [];
+    const result = await server.server.listRoots(undefined, { timeout: 3000 });
+    return result.roots;
+  });
   const task = { task_id: z.string().uuid() };
   const specs = [
+    ['get_current_project', 'Identify the current repository from MCP workspace roots or the client launch directory. No project registration is required.', {
+      project: identifier.optional(), project_path: z.string().min(1).max(4000).optional(),
+    }, true],
     ['submit_task', 'Start implementation in a detached worktree. Freeze the original goal and requirements. Return status only.', {
-      project: identifier, specification: specificationSchema,
+      project: identifier.optional(), project_path: z.string().min(1).max(4000).optional(), specification: specificationSchema,
     }, false],
     ['get_task_status', 'Read task status and original requirements. No executor messages or task list are included.', task, true],
     ['get_code_changes', 'List actual changed files and the current code revision. Source code is available before acceptance.', task, true],

@@ -32,18 +32,48 @@ Requirements: Node.js 22 or later, Git, and an authenticated Codex CLI.
    npm ci --ignore-scripts
    ```
 
-2. Copy `examples/config.example.json` to `config.local.json`.
-3. Set the registered repository path and its acceptance commands. The repository must have an initial commit.
-4. Set `stateDir` outside every registered repository. Relative paths resolve against the configuration file.
-5. Register the stdio command in your MCP client. Use absolute paths for the entry point and configuration file.
+2. Register the stdio command once in your MCP client. Use an absolute entry-point path.
 
    ```sh
-   node /absolute/path/to/agent-task-mcp/src/index.js --config /absolute/path/to/agent-task-mcp/config.local.json
+   node /absolute/path/to/agent-task-mcp/src/index.js
    ```
 
-`examples/client.stdio.json` shows a common client format. Each client controls its configuration location and reviewer model. Clients start the stdio server; you do not need a separate background daemon. Server stdout contains only MCP messages.
+`examples/client.stdio.json` shows a common client format. Each client controls its configuration location and reviewer model. Clients start and close the stdio server; you do not need a separate background daemon. Server stdout contains only MCP messages.
 
-You can also set `AGENT_TASK_MCP_CONFIG` instead of passing `--config`.
+No configuration file or per-project registration is required. The server resolves the current repository when a tool is called.
+
+## Automatic project selection
+
+Call `get_current_project` before submitting a task. It reports the repository path, selection source, execution mode, and available checks.
+
+The server uses MCP client roots when available. If roots identify one repository, it selects that repository. Without roots, it uses the server's launch directory. A broad workspace root can use the launch directory to identify a nested repository.
+
+For project A, the server selects A. For project B, it selects B. Each repository has separate task storage. A client that changes its roots can switch projects without restarting the server.
+
+Client behavior matters. Some clients launch MCP processes outside the active project or expose several roots. In those cases, the calling agent can pass `project_path` to `get_current_project` or `submit_task`. This is a tool argument, not a project configuration file. The server reports missing or ambiguous context instead of guessing.
+
+The selected path is the Git repository root. The executor still runs in a detached worktree created from that repository. Project selection does not change the original branch or switch execution to direct edits in the original directory.
+
+Tests are detected from `package.json`, `Cargo.toml`, `go.mod`, `pytest.ini`, or pytest settings in `pyproject.toml`. Detection does not execute commands. Every project also has a `diff` check for whitespace errors. That check does not verify behavior. Dependencies are not installed automatically.
+
+By default, state lives under `~/.local/state/agent-task-mcp/projects/<repository-hash>`. Each repository has its own `worktrees` and `private` directories.
+
+## Optional global configuration
+
+Use a global configuration file when you need a custom executor model or test commands. Copy `examples/config.example.json`, then pass `--config /absolute/path/to/config.json`. You can also set `AGENT_TASK_MCP_CONFIG`.
+
+Set `projectDefaults.checks` to override automatic test detection across projects. Set `projectDefaults.protectedPaths` and `projectDefaults.forbiddenExtensions` to override artifact rules. An optional `projects` map retains explicit project registration for clients that need it.
+
+Relative configuration paths resolve against the configuration file. Keep `stateDir` outside target repositories. The repository must have an initial commit before task submission.
+
+Without a configuration file, these environment variables provide optional global settings:
+
+| Variable | Setting |
+| --- | --- |
+| `AGENT_TASK_MCP_STATE_DIR` | Persistent state directory |
+| `AGENT_TASK_MCP_COMMAND` | Codex executable path |
+| `AGENT_TASK_MCP_MODEL` | Executor model ID |
+| `AGENT_TASK_MCP_PROFILE` | Executor Codex profile |
 
 ## Choose the executor model
 
@@ -68,6 +98,7 @@ Keep proxy addresses and credentials in the executor's existing configuration. U
 
 | Tool | Result | Changes state |
 | --- | --- | --- |
+| `get_current_project` | Active repository, selection source, and checks | Initializes project context |
 | `submit_task` | Task ID, status, and frozen specification | Starts implementation |
 | `get_task_status` | Status, original requirements, and available checks | No |
 | `get_code_changes` | Current revision, worktree path, and changed file paths | No |
@@ -81,11 +112,10 @@ No tool reads raw executor logs, final messages, arbitrary private paths, or MCP
 
 ## Submit a task
 
-Call `submit_task` with a registered project and explicit requirements:
+Call `submit_task` with explicit requirements. The current project is selected automatically:
 
 ```json
 {
-  "project": "my-project",
   "specification": {
     "goal": "Correct the returned result.",
     "requirements": [
@@ -164,7 +194,7 @@ The private directory uses owner-only permissions. The server returns independen
 
 The server validates report structure, requirement coverage, check execution, and revision consistency. It cannot prove that a reviewer independently reasoned about the code or that a written evidence statement is correct. It does not recover private model reasoning.
 
-Tasks and check state persist across restarts. Running jobs become interrupted after restart. Private logs and task worktrees remain for local inspection; automatic retention cleanup is not implemented.
+Tasks and check state persist across restarts. Jobs from a stopped session become interrupted. Another active session keeps its task ownership. Private logs and task worktrees remain for local inspection; automatic retention cleanup is not implemented.
 
 ## Reviewer instructions
 
@@ -178,7 +208,7 @@ For OpenCode v2, the local server configuration uses `mcp.servers`:
     "servers": {
       "agent-task": {
         "type": "local",
-        "command": ["node", "/absolute/path/to/agent-task-mcp/src/index.js", "--config", "/absolute/path/to/agent-task-mcp/config.local.json"]
+        "command": ["node", "/absolute/path/to/agent-task-mcp/src/index.js"]
       }
     }
   }

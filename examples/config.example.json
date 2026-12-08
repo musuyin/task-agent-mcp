@@ -6,17 +6,8 @@
     "timeoutMs": 1800000,
     "maxLogBytes": 20000000
   },
-  "projects": {
-    "my-project": {
-      "path": "/absolute/path/to/your/repository",
-      "checks": {
-        "test": {
-          "command": ["npm", "test"],
-          "timeoutMs": 120000
-        }
-      },
-      "forbiddenExtensions": [".md", ".mdx", ".rst", ".adoc"],
-      "protectedPaths": []
-    }
+  "projectDefaults": {
+    "forbiddenExtensions": [".md", ".mdx", ".rst", ".adoc"],
+    "protectedPaths": []
   }
 }

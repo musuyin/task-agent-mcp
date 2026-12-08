@@ -182,3 +182,20 @@ test('protected acceptance files cannot be rewritten by the implementation worke
   const code = await controller.execute('read_code', { task_id, path: 'test.js', start_line: 1, line_count: 10 });
   assert.match(code.content, /fake passing/);
 });
+
+test('opening another session does not mark a live session task as interrupted or permit its mutation', async t => {
+  const { controller, config } = await fixture(t);
+  const task_id = await ready(controller);
+  const saved = controller.task(task_id);
+  saved.ownerPid = process.ppid;
+  saved.status = 'running';
+  await controller.persist(saved);
+  const filename = path.join(controller.privateDirectory(saved), 'state.json');
+  const before = await readFile(filename, 'utf8');
+  const other = new TaskController(config);
+  await other.initialize();
+  t.after(() => other.close());
+  assert.equal(await readFile(filename, 'utf8'), before);
+  assert.equal((await other.execute('get_task_status', { task_id })).status, 'running');
+  await assert.rejects(other.execute('get_task_list', { task_id }), { code: 'TASK_SESSION_ACTIVE' });
+});
