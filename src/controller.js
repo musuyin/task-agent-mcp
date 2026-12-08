@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { acceptanceSchema, outputSchema, specificationSchema, taskListSchema } from './contracts.js';
+import { acceptanceSchema, modelSchema, outputSchema, reasoningEffortSchema, specificationSchema, taskListSchema } from './contracts.js';
 import { requireCondition } from './errors.js';
 import { createWorktree, git, readWorkspaceFile, snapshot, validateRelativePath } from './repository.js';
 import { runCaptured, terminate } from './process.js';
@@ -78,7 +78,10 @@ export class TaskController {
     requireCondition(project, 'PROJECT_NOT_FOUND', 'Select a registered project.');
     requireCondition(Object.keys(project.checks).length > 0, 'NO_CHECKS', 'Configure at least one independent check.');
     const specification = specificationSchema.parse(args.specification);
+    const model = modelSchema.optional().parse(args.model) ?? null;
+    const reasoning_effort = reasoningEffortSchema.optional().parse(args.reasoning_effort) ?? null;
     const task = { id: randomUUID(), ownerPid: process.pid, project: args.project, specification, status: 'running',
+      model, reasoning_effort,
       createdAt: new Date().toISOString(), checkRuns: [], acceptance: null, disclosedAt: null,
       taskList: null, forbiddenFiles: [] };
     this.tasks.set(task.id, task);
@@ -111,7 +114,10 @@ export class TaskController {
       const executor = this.config.executor;
       const args = ['exec', '--json', '--ephemeral', '--sandbox', 'workspace-write',
         '--cd', this.workspace(task), '--output-schema', schemaPath, '--output-last-message', finalPath];
-      if (executor.model) args.push('--model', executor.model);
+      const model = task.model ?? executor.model;
+      const reasoningEffort = task.reasoning_effort ?? executor.reasoningEffort;
+      if (model) args.push('--model', model);
+      if (reasoningEffort) args.push('-c', `model_reasoning_effort="${reasoningEffort}"`);
       if (executor.profile) args.push('--profile', executor.profile);
       args.push('-');
       const result = await this.runner(executor.command, args, { cwd: this.workspace(task), input: prompt,
@@ -191,6 +197,7 @@ export class TaskController {
 
   publicStatus(task) {
     return { task_id: task.id, project: task.project, status: task.status,
+      model: task.model ?? null, reasoning_effort: task.reasoning_effort ?? null,
       base_source: 'HEAD', base_commit: task.base ?? null,
       specification: task.specification,
       available_checks: Object.keys(this.config.projects[task.project].checks),

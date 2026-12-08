@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const identifier = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
+export const modelSchema = z.string().trim().min(1).max(200);
+export const reasoningEffortSchema = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
 export const requirementSchema = z.object({
   id: identifier,
   target: z.string().trim().min(1).max(2000),

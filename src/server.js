@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { acceptanceSchema, identifier, specificationSchema } from './contracts.js';
+import { acceptanceSchema, identifier, modelSchema, reasoningEffortSchema, specificationSchema } from './contracts.js';
 import { TaskError } from './errors.js';
 
 export function createServer(controller) {
@@ -28,6 +28,7 @@ export function createServer(controller) {
     }, true],
     ['submit_task', 'Start implementation in a detached worktree. Freeze the original goal and requirements. Return status only.', {
       project: identifier.optional(), project_path: z.string().min(1).max(4000).optional(), specification: specificationSchema,
+      model: modelSchema.optional(), reasoning_effort: reasoningEffortSchema.optional(),
     }, false],
     ['get_task_status', 'Read task status and original requirements. No executor messages or task list are included.', task, true],
     ['get_code_changes', 'List actual changed files and the current code revision. Source code is available before acceptance.', task, true],

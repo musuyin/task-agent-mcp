@@ -130,6 +130,11 @@ export class ContextController {
   }
 
   async execute(name, args) {
+    if (args.task_id && Object.keys(this.config.projects).length) {
+      const controller = await this.controller('configured', this.config);
+      requireCondition(!this.closing, 'SERVER_STOPPING', 'The MCP session is stopping.');
+      return controller.execute(name, args);
+    }
     const context = await this.context(args);
     requireCondition(!this.closing, 'SERVER_STOPPING', 'The MCP session is stopping.');
     if (name === 'get_current_project') return {

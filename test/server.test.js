@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../src/server.js';
-import { fixture, ready, privateTaskText, rawText } from './fixtures.js';
+import { fixture, ready, specification, privateTaskText, rawText } from './fixtures.js';
 
 async function connect(t, controller) {
   const client = new Client({ name: 'neutral-review-client', version: '1.0.0' });
@@ -47,6 +47,26 @@ test('MCP rejects invalid inputs before backend invocation', async t => {
   const result = await client.callTool({ name: 'read_code', arguments: { task_id: 'bad-id', path: 'file', line_count: 0 } });
   assert.equal(result.isError, true);
   assert.equal(count, 0);
+});
+
+test('MCP validates and forwards per-request executor options', async t => {
+  const received = [];
+  const client = await connect(t, { execute: async (name, args) => { received.push(args); return {}; } });
+  for (const reasoning_effort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']) {
+    const result = await client.callTool({ name: 'submit_task', arguments: { specification,
+      model: `  ${'m'.repeat(200)}  `, reasoning_effort } });
+    assert.equal(result.isError, undefined);
+    assert.equal(received.at(-1).model, 'm'.repeat(200));
+    assert.equal(received.at(-1).reasoning_effort, reasoning_effort);
+  }
+  for (const options of [
+    { model: '' }, { model: '   ' }, { model: 'm'.repeat(201) }, { model: null }, { model: 1 },
+    { reasoning_effort: 'unsupported' }, { reasoning_effort: ' high ' }, { reasoning_effort: null },
+  ]) {
+    const result = await client.callTool({ name: 'submit_task', arguments: { specification, ...options } });
+    assert.equal(result.isError, true);
+  }
+  assert.equal(received.length, 6);
 });
 
 test('unexpected errors are replaced rather than leaking paths or task text', async t => {
