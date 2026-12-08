@@ -2,6 +2,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { z } from 'zod';
+import { reasoningEffortSchema } from './contracts.js';
 import { requireCondition } from './errors.js';
 
 const checkSchema = z.object({
@@ -19,6 +20,7 @@ export const configSchema = z.object({
     backend: z.literal('codex').default('codex'),
     command: z.string().min(1).default('codex'),
     model: z.string().min(1).optional(),
+    reasoningEffort: reasoningEffortSchema.optional(),
     profile: z.string().min(1).optional(),
     timeoutMs: z.number().int().min(100).max(7200000).default(1800000),
     maxLogBytes: z.number().int().min(1024).max(100000000).default(20000000),
@@ -51,6 +53,7 @@ export async function loadConfig(filename) {
     executor: {
       ...(process.env.AGENT_TASK_MCP_COMMAND ? { command: process.env.AGENT_TASK_MCP_COMMAND } : {}),
       ...(process.env.AGENT_TASK_MCP_MODEL ? { model: process.env.AGENT_TASK_MCP_MODEL } : {}),
+      ...(process.env.AGENT_TASK_MCP_REASONING_EFFORT ? { reasoningEffort: process.env.AGENT_TASK_MCP_REASONING_EFFORT } : {}),
       ...(process.env.AGENT_TASK_MCP_PROFILE ? { profile: process.env.AGENT_TASK_MCP_PROFILE } : {}),
     },
   };

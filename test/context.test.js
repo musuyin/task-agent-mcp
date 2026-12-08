@@ -8,13 +8,52 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { ContextController, discoverChecks } from '../src/context.js';
 import { createServer } from '../src/server.js';
-import { fixture } from './fixtures.js';
+import { fixture, specification, privateTaskText, rawText } from './fixtures.js';
 
 function runtime(t, config, options = {}) {
   const context = new ContextController({ ...config, projects: {} }, options);
   t.after(() => context.close());
   return context;
 }
+
+test('configured tasks use only task_id across the full workflow when two projects are registered', async t => {
+  const a = await fixture(t);
+  const b = await fixture(t);
+  const config = { ...a.config, stateDir: path.join(a.root, 'configured-state'),
+    projects: { ...a.config.projects, other: b.config.projects.example } };
+  const context = new ContextController(config, { cwd: a.root, runner: a.controller.runner });
+  t.after(() => context.close());
+  const submitted = await context.execute('submit_task', { project: 'other', specification });
+  const task_id = submitted.task_id;
+  const status = await context.execute('get_task_status', { task_id });
+  assert.equal(status.task_id, task_id);
+  assert.equal(status.project, 'other');
+  assert.deepEqual(status.specification, specification);
+  await assert.rejects(context.execute('get_task_status', { task_id: '00000000-0000-4000-8000-000000000000' }),
+    { code: 'TASK_NOT_FOUND' });
+  const controller = await context.controller('configured', config);
+  await Promise.allSettled([...controller.pending]);
+  await assert.rejects(context.execute('get_task_list', { task_id }), { code: 'TASK_LIST_LOCKED' });
+  const changes = await context.execute('get_code_changes', { task_id });
+  assert.deepEqual(changes.changed_files, ['index.js']);
+  const code = await context.execute('read_code', { task_id, path: 'index.js', start_line: 1, line_count: 100 });
+  assert.match(code.content, /return 42/);
+  const check = await context.execute('run_checks', { task_id, checks: ['test'] });
+  await Promise.allSettled([...controller.pending]);
+  const results = await context.execute('get_check_results', { task_id, check_run_id: check.check_run_id, max_output_chars: 8000 });
+  assert.equal(results.results[0].exitCode, 0);
+  const accepted = await context.execute('record_acceptance', { task_id, report: {
+    revision: changes.revision, check_run_ids: [check.check_run_id],
+    findings: [{ requirement_id: 'R1', verdict: 'met', evidence: 'Source and the independent test confirm 42.' }],
+  } });
+  for (const response of [status, changes, code, results, accepted]) {
+    assert.equal(JSON.stringify(response).includes(privateTaskText), false);
+    assert.equal(JSON.stringify(response).includes(rawText), false);
+  }
+  const list = await context.execute('get_task_list', { task_id });
+  assert.equal(list.tasks[0].action, privateTaskText);
+  assert.equal(JSON.stringify(list).includes(rawText), false);
+});
 
 test('automatic mode uses the launch directory and detects checks without project registration', async t => {
   const { config, repository } = await fixture(t);

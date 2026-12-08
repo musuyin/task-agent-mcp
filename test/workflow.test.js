@@ -150,6 +150,80 @@ test('executor model and profile are configurable and original uncommitted chang
   assert.equal(args.includes('--ephemeral'), true);
 });
 
+test('per-request model and reasoning effort override executor defaults and persist in task status', async t => {
+  const { controller, config, invocations } = await fixture(t);
+  config.executor.reasoningEffort = 'high';
+  const submitted = await controller.execute('submit_task', { project: 'example', specification,
+    model: '  vendor/request-model  ', reasoning_effort: 'none' });
+  assert.equal(submitted.model, 'vendor/request-model');
+  assert.equal(submitted.reasoning_effort, 'none');
+  await Promise.allSettled([...controller.pending]);
+  const task_id = submitted.task_id;
+  const status = await controller.execute('get_task_status', { task_id });
+  assert.equal(status.status, 'ready_for_review');
+  assert.equal(status.model, 'vendor/request-model');
+  assert.equal(status.reasoning_effort, 'none');
+  assert.equal(config.executor.model, 'vendor/custom-model');
+  assert.equal(config.executor.reasoningEffort, 'high');
+  const args = invocations[0].args;
+  assert.equal(args[args.indexOf('--model') + 1], 'vendor/request-model');
+  assert.equal(args[args.indexOf('-c') + 1], 'model_reasoning_effort="none"');
+  assert.equal(args.filter(arg => arg === '--model').length, 1);
+  assert.equal(args.filter(arg => arg === '-c').length, 1);
+  for (const response of [submitted, status]) {
+    assert.equal(JSON.stringify(response).includes(privateTaskText), false);
+    assert.equal(JSON.stringify(response).includes(rawText), false);
+  }
+  await assert.rejects(controller.execute('get_task_list', { task_id }), { code: 'TASK_LIST_LOCKED' });
+  await controller.close();
+  const restarted = new TaskController(config);
+  await restarted.initialize();
+  t.after(() => restarted.close());
+  const restored = await restarted.execute('get_task_status', { task_id });
+  assert.equal(restored.model, 'vendor/request-model');
+  assert.equal(restored.reasoning_effort, 'none');
+});
+
+test('omitted request options fall back independently to executor defaults', async t => {
+  for (const options of [{}, { model: 'vendor/request-model' }, { reasoning_effort: 'xhigh' }]) {
+    const { controller, config, invocations } = await fixture(t);
+    config.executor.reasoningEffort = 'medium';
+    const submitted = await controller.execute('submit_task', { project: 'example', specification, ...options });
+    await Promise.allSettled([...controller.pending]);
+    const args = invocations[0].args;
+    assert.equal(args[args.indexOf('--model') + 1], options.model ?? config.executor.model);
+    assert.equal(args[args.indexOf('-c') + 1], `model_reasoning_effort="${options.reasoning_effort ?? 'medium'}"`);
+    const status = await controller.execute('get_task_status', { task_id: submitted.task_id });
+    assert.equal(status.model, options.model ?? null);
+    assert.equal(status.reasoning_effort, options.reasoning_effort ?? null);
+  }
+});
+
+test('unset executor options omit model and reasoning arguments and return null status fields', async t => {
+  const { controller, config, invocations } = await fixture(t);
+  delete config.executor.model;
+  const task_id = await ready(controller);
+  const args = invocations[0].args;
+  assert.equal(args.includes('--model'), false);
+  assert.equal(args.includes('-c'), false);
+  const status = await controller.execute('get_task_status', { task_id });
+  assert.equal(status.model, null);
+  assert.equal(status.reasoning_effort, null);
+});
+
+test('invalid per-request executor options fail before task creation or executor invocation', async t => {
+  const { controller, invocations } = await fixture(t);
+  for (const options of [
+    { model: '' }, { model: '   ' }, { model: 'm'.repeat(201) }, { model: null }, { model: 1 },
+    { reasoning_effort: '' }, { reasoning_effort: 'unsupported' }, { reasoning_effort: 'HIGH' },
+    { reasoning_effort: ' high ' }, { reasoning_effort: null }, { reasoning_effort: 1 },
+  ]) {
+    await assert.rejects(controller.execute('submit_task', { project: 'example', specification, ...options }), { name: 'ZodError' });
+  }
+  assert.equal(controller.tasks.size, 0);
+  assert.equal(invocations.length, 0);
+});
+
 test('acceptance and delayed disclosure persist across server restarts', async t => {
   const { controller, config } = await fixture(t);
   const task_id = await ready(controller);
