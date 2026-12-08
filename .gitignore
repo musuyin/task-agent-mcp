@@ -1,0 +1,5 @@
+node_modules/
+.state/
+config.local.json
+.DS_Store
+coverage/

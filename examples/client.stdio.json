@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "agent-task": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/agent-task-mcp/src/index.js",
+        "--config",
+        "/absolute/path/to/agent-task-mcp/config.local.json"
+      ]
+    }
+  }
+}
